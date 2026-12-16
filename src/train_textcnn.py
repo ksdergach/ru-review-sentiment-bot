@@ -128,6 +128,26 @@ def make_batch(encoded: Sequence[list[int]], min_length: int) -> tuple[torch.Ten
     return batch, lengths
 
 
+BUCKET_BATCHES = 50  # пакетов в блоке, внутри которого отзывы сортируются по длине
+
+
+def make_batches(lengths: Sequence[int], batch_size: int, generator: torch.Generator) -> list[list[int]]:
+    """Training batches of reviews with similar length, for speed.
+
+    Rows are shuffled, cut into blocks of ``BUCKET_BATCHES`` batches, sorted by length
+    inside each block, and the resulting batches are shuffled again. Padding then stays
+    close to the real length instead of the longest review in a random batch.
+    """
+    order = torch.randperm(len(lengths), generator=generator).tolist()
+    block = batch_size * BUCKET_BATCHES
+    batches = []
+    for start in range(0, len(order), block):
+        part = sorted(order[start:start + block], key=lambda i: lengths[i])
+        batches.extend(part[j:j + batch_size] for j in range(0, len(part), batch_size))
+    shuffle = torch.randperm(len(batches), generator=generator).tolist()
+    return [batches[i] for i in shuffle]
+
+
 # --- Model --------------------------------------------------------------------------
 
 class TextCNN(nn.Module):
@@ -178,14 +198,16 @@ def predict_texts(model: TextCNN, index: dict[str, int], config: dict,
     if not texts:
         raise ValueError("At least one text is required")
     model.eval()
-    result = []
+    encoded = [encode(t, index, config) for t in texts]
+    # Sorting by length only speeds up padding; masked pooling keeps each text independent.
+    order = sorted(range(len(encoded)), key=lambda i: len(encoded[i]))
+    probs = np.empty((len(texts), 3))
     with torch.inference_mode():
-        for offset in range(0, len(texts), config["batch_size"]):
-            chunk = [encode(t, index, config) for t in texts[offset:offset + config["batch_size"]]]
-            ids, lengths = make_batch(chunk, max(config["kernel_sizes"]))
+        for offset in range(0, len(order), config["batch_size"]):
+            rows = order[offset:offset + config["batch_size"]]
+            ids, lengths = make_batch([encoded[i] for i in rows], max(config["kernel_sizes"]))
             logits = model(ids.to(config["device"]), lengths)
-            result.extend(logits.softmax(-1).cpu().tolist())
-    probs = np.asarray(result)
+            probs[rows] = logits.softmax(-1).cpu().numpy()
     if probs.shape != (len(texts), 3) or not np.isfinite(probs).all():
         raise RuntimeError("Expected three finite probabilities per text")
     label_ids = probs.argmax(-1).tolist()
@@ -304,12 +326,11 @@ def run_training(config_path: Path, root: Path | None = None) -> dict:
     generator = torch.Generator().manual_seed(config["seed"])
     rows, best_predictions, bad_epochs, train_seconds = [], None, 0, 0.0
     stop_reason = "max_epochs"
+    train_lengths = [len(ids) for ids in train_encoded]
     for epoch in range(1, config["max_epochs"] + 1):
         model.train()
-        order = torch.randperm(len(train_encoded), generator=generator).tolist()
         tick, loss_sum, batches = time.perf_counter(), 0.0, 0
-        for offset in range(0, len(order), config["batch_size"]):
-            batch_rows = order[offset:offset + config["batch_size"]]
+        for batch_rows in make_batches(train_lengths, config["batch_size"], generator):
             ids, lengths = make_batch([train_encoded[i] for i in batch_rows], max(config["kernel_sizes"]))
             labels = torch.tensor(train_labels[batch_rows], dtype=torch.long, device=config["device"])
             optimizer.zero_grad(set_to_none=True)

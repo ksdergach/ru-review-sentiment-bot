@@ -53,6 +53,29 @@ def test_encode_truncates_and_maps_unknown(config):
     assert tc.encode("   ", index, small) == [tc.UNK_ID]
 
 
+def test_make_batches_covers_every_row_once_with_similar_lengths():
+    lengths = [((i * 37) % 200) + 1 for i in range(1000)]
+    batches = tc.make_batches(lengths, 16, torch.Generator().manual_seed(42))
+    flat = [i for batch in batches for i in batch]
+    assert sorted(flat) == list(range(1000))
+    assert all(len(batch) <= 16 for batch in batches)
+    spread = np.mean([max(lengths[i] for i in b) - min(lengths[i] for i in b) for b in batches])
+    assert spread < 50  # random batches would span almost the whole 1..200 range
+    again = tc.make_batches(lengths, 16, torch.Generator().manual_seed(42))
+    assert again == batches
+
+
+def test_prediction_order_matches_input_order(config):
+    torch.manual_seed(0)
+    small = {**config, "embedding_dim": 8, "num_filters": 4, "batch_size": 2}
+    model = tc.build_model(20, small).eval()
+    index = {t: i for i, t in enumerate(tc.SPECIAL_TOKENS + ["а", "б", "в"])}
+    texts = ["а б в а б в а б в", "а", "б в", "в в в в в"]
+    together = tc.predict_texts(model, index, small, texts)["probabilities"]
+    one_by_one = [tc.predict_texts(model, index, small, [t])["probabilities"][0] for t in texts]
+    assert np.allclose(together, one_by_one)
+
+
 def test_single_and_batch_predictions_agree(config):
     torch.manual_seed(0)
     model = tc.build_model(50, {**config, "embedding_dim": 8, "num_filters": 4}).eval()
