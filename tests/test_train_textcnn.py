@@ -10,7 +10,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src import train_baseline as base
-from src import train_textcnn as tc
+from defense import train_textcnn as tc
 
 
 @pytest.fixture
