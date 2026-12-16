@@ -1,0 +1,109 @@
+{
+  "class_weights": {
+    "0": 1.1943487570989666,
+    "1": 7.7984802431610944,
+    "2": 0.49152282610777986
+  },
+  "config_sha256": "fec13a25d88a6102c7956ad04e7e2e1cd46c94d5893232a6df544060a281032d",
+  "data_version": {
+    "baseline_metadata_sha256": "8cdd958d235473942609bf8aee1a650c7e5c1aa3f8e4921362236f2633141de4",
+    "baseline_train_ids_file_sha256": "ba4e73ceb3e52eb5e958afdde4515242b4145cb2736066e7e84db226e96228d5",
+    "baseline_validation_macro_f1": 0.7180146428367195,
+    "checksums": {
+      "data_prep_audit_path": "951b6d75d5de55e08f36e8811a532398247e1122e986ea2aed281df1f15f600d",
+      "data_prep_split_ids_path": "cf19e14522af4f7621728a399e3d46fb83e6e8e72f9011a17313c6be8818d3f5",
+      "train_path": "4889825b5bdc86c83ed69c7cdf3c4b073b9ebad36b2f6ca45b5204969422c675",
+      "validation_path": "f95a9223e216c4fe3be1e4a9a23a0dfd65ea81e8b37c0a680c0a4b1fe411c214"
+    },
+    "final_test_used": false,
+    "split_independence": {
+      "movie_id_overlap": 0,
+      "normalized_text_overlap": 0,
+      "record_id_overlap": 0
+    },
+    "t03_split_check": {
+      "train_ids_sha256": "7736eac8949e4010fc2d80060c980d7e7476ee0f23178f68e99b8226e38e5bbf",
+      "train_rows": 76971,
+      "validation_ids_sha256": "2d251deec92fa7c178ab06e24be0770acd8c7946297c5474b86d540afbbaecb6",
+      "validation_rows": 10396
+    },
+    "train_ids_equal_baseline": true,
+    "train_ids_sha256": "7736eac8949e4010fc2d80060c980d7e7476ee0f23178f68e99b8226e38e5bbf",
+    "train_rows": 76971,
+    "validation_ids_sha256": "2d251deec92fa7c178ab06e24be0770acd8c7946297c5474b86d540afbbaecb6",
+    "validation_rows": 10396
+  },
+  "elapsed_seconds": 13.760608416996547,
+  "examples_seen": 192,
+  "final_test_used": false,
+  "loading_info": {
+    "available": true,
+    "mismatched_keys_count": 0,
+    "missing_keys": [
+      "classifier.bias",
+      "classifier.weight"
+    ],
+    "missing_keys_count": 2,
+    "only_new_head_missing": true,
+    "unexpected_keys_count": 8,
+    "unexpected_keys_sample": [
+      "bert.embeddings.position_ids",
+      "cls.predictions.bias",
+      "cls.predictions.transform.LayerNorm.bias",
+      "cls.predictions.transform.LayerNorm.weight",
+      "cls.predictions.transform.dense.bias"
+    ]
+  },
+  "memory": {
+    "cuda_peak_allocated_mib": null,
+    "cuda_peak_reserved_mib": null,
+    "rss_current_mib": 1147.65625,
+    "rss_peak_mib": null
+  },
+  "mode": "pilot",
+  "parameter_updates": {
+    "encoder_max_abs_update": 2.008676528930664e-05,
+    "encoder_sentinel_parameters": [
+      "bert.encoder.layer.0.attention.output.dense.weight",
+      "bert.encoder.layer.2.attention.output.dense.weight"
+    ],
+    "encoder_tensors_changed": 2,
+    "encoder_tensors_snapshotted": 2,
+    "encoder_updated": true,
+    "head_max_abs_update": 2.0012259483337402e-05,
+    "head_sentinel_parameters": [
+      "classifier.bias",
+      "classifier.weight"
+    ],
+    "head_tensors_changed": 2,
+    "head_tensors_snapshotted": 2,
+    "head_updated": true,
+    "sentinel_grad_norms": {
+      "bert.encoder.layer.0.attention.output.dense.weight": 0.11661729216575623,
+      "bert.encoder.layer.2.attention.output.dense.weight": 0.07517769187688828,
+      "classifier.bias": 0.4130355417728424,
+      "classifier.weight": 0.6871461868286133
+    },
+    "snapshot_max_elements_per_tensor": 2000000
+  },
+  "projected_train_seconds": 6497.122199348392,
+  "script_sha256": "c31da4045631f821fe5328837b0a0706f266095de98e2e4ea984c1f2c5eed218",
+  "started_at": "2026-12-16T06:38:22.785160+00:00",
+  "steps": 3,
+  "steps_budget": 3,
+  "train_seconds": 5.400766582999495,
+  "versions": {
+    "joblib": "1.5.2",
+    "numpy": "2.3.3",
+    "pandas": "2.3.2",
+    "platform": "macOS-26.5.2-arm64-arm-64bit-Mach-O",
+    "pyarrow": "24.0.0",
+    "python": "3.13.7",
+    "scikit-learn": "1.7.2",
+    "scipy": "1.15.3",
+    "tokenizers": "0.22.2",
+    "torch": "2.10.0",
+    "transformers": "5.5.0"
+  },
+  "weights_discarded": true
+}
