@@ -51,12 +51,35 @@ router = Router()
 logger = logging.getLogger(__name__)
 
 DEFAULT_SERVICE_URL = "http://127.0.0.1:8080"
-# The service expires a job after its deadline; the bot waits a little longer to hear it.
+# The deadline comes from the service with each accepted job. The bot waits a little
+# longer to hear "expired" from the service; if it still gives up, it cancels the job.
 WAIT_MARGIN_SECONDS = 15
 POLL_SECONDS = 20
 REQUEST_TIMEOUT_SECONDS = 30
 MAX_POLL_ERRORS = 3
-DEADLINE_MINUTES = service.DEADLINE_SECONDS // 60
+
+
+def _plural(n: int, one: str, few: str, many: str) -> str:
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
+def format_duration(seconds: float) -> str:
+    """Срок в родительном падеже после «больше»: «5 минут», «1 минуты», «90 секунд»."""
+    total = max(1, round(seconds))
+    if total >= 60 and total % 60 == 0:
+        minutes = total // 60
+        return f"{minutes} {_plural(minutes, 'минуты', 'минут', 'минут')}"
+    return f"{total} {_plural(total, 'секунды', 'секунд', 'секунд')}"
+
+
+def timeout_message(deadline_seconds: float) -> str:
+    return (f"Обработка заняла больше {format_duration(deadline_seconds)}, запрос снят. "
+            "Попробуйте отправить отзыв ещё раз.")
+
 
 ACCEPTED_MESSAGE = "Принято, обрабатываю."
 ACCEPTED_IN_QUEUE_MESSAGE = "Принято, обрабатываю. Перед вами в очереди: {ahead}."
@@ -67,10 +90,7 @@ DUPLICATE_MESSAGE = (
 SERVICE_UNAVAILABLE_MESSAGE = (
     "Сервис обработки сейчас недоступен. Попробуйте повторить запрос позже."
 )
-SERVICE_TIMEOUT_MESSAGE = (
-    f"Обработка заняла больше {DEADLINE_MINUTES} минут, запрос снят. "
-    "Попробуйте отправить отзыв ещё раз."
-)
+SERVICE_TIMEOUT_MESSAGE = timeout_message(service.DEADLINE_SECONDS)
 
 START_TEXT = (
     "Привет! Я определяю тональность русскоязычных киноотзывов.\n\n"
@@ -96,7 +116,7 @@ HELP_TEXT = (
     f"• голосовое сообщение — до {MAX_VOICE_SECONDS} секунд и до 5 МиБ;\n"
     f"• текст или распознанная речь — до {MAX_TEXT_LENGTH} символов;\n"
     "• отзывы обрабатываются по очереди, от одного пользователя — по одному;\n"
-    f"• если ответ не готов за {DEADLINE_MINUTES} минут, запрос снимается.\n\n"
+    "• если обработка слишком затянется, запрос снимается, и бот сообщит об этом.\n\n"
     "Распознавание речи может содержать ошибки. "
     "Показанная уверенность модели не является гарантией "
     "правильности классификации."
@@ -120,15 +140,23 @@ class Submission:
     status: str  # accepted | queue_full | duplicate
     job_id: str | None = None
     ahead: int = 0
+    deadline_seconds: float = service.DEADLINE_SECONDS
+
+
+def _deadline(body: dict[str, Any]) -> float:
+    value = body.get("deadline_seconds")
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return float(value)
+    return float(service.DEADLINE_SECONDS)
 
 
 class ServiceClient:
     """HTTP-клиент сервиса; одна сессия на всё время работы бота."""
 
-    def __init__(self, base_url: str, *, deadline_seconds: float = service.DEADLINE_SECONDS,
-                 poll_seconds: float = POLL_SECONDS, retry_delay: float = 2.0) -> None:
+    def __init__(self, base_url: str, *, poll_seconds: float = POLL_SECONDS,
+                 retry_delay: float = 2.0, wait_margin: float = WAIT_MARGIN_SECONDS) -> None:
         self.base_url = base_url.rstrip("/")
-        self.wait_seconds = deadline_seconds + WAIT_MARGIN_SECONDS
+        self.wait_margin = wait_margin
         self.poll_seconds = poll_seconds
         self.retry_delay = retry_delay
         self._session: aiohttp.ClientSession | None = None
@@ -161,7 +189,7 @@ class ServiceClient:
     async def _submit(self, path: str, user: str, **kwargs: Any) -> Submission:
         status, body = await self._request("POST", path, headers={"X-User-Id": user}, **kwargs)
         if status == 202 and isinstance(body.get("job_id"), str):
-            return Submission("accepted", body["job_id"], int(body.get("ahead", 0)))
+            return Submission("accepted", body["job_id"], int(body.get("ahead", 0)), _deadline(body))
         if status == 429:
             return Submission("queue_full")
         if status == 409:
@@ -174,9 +202,16 @@ class ServiceClient:
     async def submit_text(self, user: str, text: str) -> Submission:
         return await self._submit("/v1/jobs/text", user, json={"text": text})
 
-    async def wait_result(self, job_id: str) -> dict[str, Any]:
+    async def cancel(self, job_id: str) -> None:
+        """Снять задачу, чтобы пользователь мог отправить следующий отзыв; ошибки не критичны."""
+        try:
+            await self._request("DELETE", f"/v1/jobs/{job_id}")
+        except ServiceUnavailableError as exc:
+            logger.warning("Could not cancel the job: %s", exc)
+
+    async def wait_result(self, job_id: str, deadline_seconds: float) -> dict[str, Any]:
         """Ждать результата; вернуть {"state": done|expired, ...} или бросить ServiceUnavailableError."""
-        give_up_at = time.monotonic() + self.wait_seconds
+        give_up_at = time.monotonic() + deadline_seconds + self.wait_margin
         errors = 0
         while time.monotonic() < give_up_at:
             try:
@@ -196,12 +231,15 @@ class ServiceClient:
                 raise ServiceUnavailableError(f"HTTP {status}")
             if body.get("state") in ("done", "expired"):
                 return body
+        logger.warning("No answer from the service in time; cancelling the job")
+        await self.cancel(job_id)
         return {"state": "expired"}
 
 
-def format_result(body: dict[str, Any], *, voice: bool) -> str:
+def format_result(body: dict[str, Any], *, voice: bool,
+                  deadline_seconds: float = service.DEADLINE_SECONDS) -> str:
     if body.get("state") != "done":
-        return SERVICE_TIMEOUT_MESSAGE
+        return timeout_message(deadline_seconds)
     result = body.get("result") or {}
     code = result.get("code")
     if code == service.OK:
@@ -245,12 +283,12 @@ async def process_via_service(message: Message, client: ServiceClient, *,
     elif voice:
         await message.answer(ACCEPTED_MESSAGE)
     try:
-        body = await client.wait_result(submission.job_id)
+        body = await client.wait_result(submission.job_id, submission.deadline_seconds)
     except ServiceUnavailableError as exc:
         logger.warning("Service unavailable while waiting: %s", exc)
         await message.answer(SERVICE_UNAVAILABLE_MESSAGE)
         return
-    await message.answer(format_result(body, voice=voice))
+    await message.answer(format_result(body, voice=voice, deadline_seconds=submission.deadline_seconds))
 
 
 @router.message(CommandStart())
@@ -332,9 +370,8 @@ def main() -> None:
         logger.error("Startup failed: %s", exc)
         raise SystemExit(1) from None
     protect_token_in_logs(token)
-    deadline = float(os.getenv("SERVICE_DEADLINE_SECONDS", str(service.DEADLINE_SECONDS)))
-    client = ServiceClient(os.getenv("SENTIMENT_SERVICE_URL", DEFAULT_SERVICE_URL),
-                           deadline_seconds=deadline)
+    # The deadline is not configured here: the service sends it with every accepted job.
+    client = ServiceClient(os.getenv("SENTIMENT_SERVICE_URL", DEFAULT_SERVICE_URL))
     try:
         asyncio.run(run_bot(token, client))
     except Exception:

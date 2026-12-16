@@ -190,12 +190,21 @@ class ReviewQueue:
         job.finished.set()
 
     def _expire(self, job: Job) -> None:
-        logger.warning("Job expired after %d seconds in state %s", self.deadline_seconds, job.state)
+        logger.warning("Job expired in state %s (deadline %g s)", job.state, self.deadline_seconds)
         if job.state == "queued":
             self._waiting.remove(job)
             _remove_directory(job.workdir)
         # A running job keeps its files until its worker thread ends (see _run_job).
         self._finish(job, "expired")
+
+    def cancel(self, job_id: str) -> bool:
+        """Снять задачу, которую бот перестал ждать; вернуть, была ли она активна."""
+        job = self._jobs.pop(job_id, None)
+        if job is None or job.state not in ("queued", "running"):
+            return False
+        logger.warning("Job cancelled by the bot in state %s", job.state)
+        self._expire(job)
+        return True
 
     def expire_overdue(self) -> None:
         now = self._clock()
@@ -284,8 +293,10 @@ def _rejected(exc: Exception) -> web.Response:
     return web.json_response({"error": "queue_full"}, status=429)
 
 
-def _accepted(job: Job, ahead: int) -> web.Response:
-    return web.json_response({"job_id": job.id, "ahead": ahead}, status=202)
+def _accepted(queue: ReviewQueue, job: Job, ahead: int) -> web.Response:
+    # The bot takes the deadline from here, so it is configured in one place only.
+    return web.json_response({"job_id": job.id, "ahead": ahead,
+                              "deadline_seconds": queue.deadline_seconds}, status=202)
 
 
 async def submit_voice(request: web.Request) -> web.Response:
@@ -304,7 +315,7 @@ async def submit_voice(request: web.Request) -> web.Response:
     except (DuplicateRequestError, QueueFullError) as exc:
         await run_in_thread(_remove_directory, workdir)
         return _rejected(exc)
-    return _accepted(job, ahead)
+    return _accepted(queue, job, ahead)
 
 
 async def submit_text(request: web.Request) -> web.Response:
@@ -321,7 +332,7 @@ async def submit_text(request: web.Request) -> web.Response:
         job, ahead = queue.submit(user, "text", text)
     except (DuplicateRequestError, QueueFullError) as exc:
         return _rejected(exc)
-    return _accepted(job, ahead)
+    return _accepted(queue, job, ahead)
 
 
 async def get_job(request: web.Request) -> web.Response:
@@ -341,9 +352,15 @@ async def get_job(request: web.Request) -> web.Response:
     return web.json_response(body)
 
 
+async def cancel_job(request: web.Request) -> web.Response:
+    cancelled = request.app[QUEUE_KEY].cancel(request.match_info["job_id"])
+    return web.json_response({"cancelled": cancelled})
+
+
 async def health(request: web.Request) -> web.Response:
     queue = request.app[QUEUE_KEY]
-    return web.json_response({"status": "ok", "active": queue.active, "limit": queue.limit})
+    return web.json_response({"status": "ok", "active": queue.active, "limit": queue.limit,
+                              "deadline_seconds": queue.deadline_seconds})
 
 
 def create_app(queue: ReviewQueue) -> web.Application:
@@ -353,6 +370,7 @@ def create_app(queue: ReviewQueue) -> web.Application:
     app.router.add_post("/v1/jobs/voice", submit_voice)
     app.router.add_post("/v1/jobs/text", submit_text)
     app.router.add_get("/v1/jobs/{job_id}", get_job)
+    app.router.add_delete("/v1/jobs/{job_id}", cancel_job)
     app.router.add_get("/health", health)
 
     async def lifecycle(app: web.Application):
