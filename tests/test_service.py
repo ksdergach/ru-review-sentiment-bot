@@ -411,21 +411,98 @@ def test_bot_reports_unavailable_service_and_keeps_working() -> None:
     run(scenario())
 
 
-def test_bot_reports_expired_request() -> None:
+def test_bot_reports_expired_request_with_the_service_deadline() -> None:
     async def scenario() -> None:
         release = threading.Event()
         server = await started_client(service.ReviewQueue(Recorder(release), text_ok, deadline_seconds=0.3))
-        client = await bot_client(server, deadline_seconds=0.3)
+        client = await bot_client(server)
         try:
             message = FakeMessage(1)
             await bot_service.process_via_service(message, client, voice=True, audio=b"a")
-            assert message.answers == [bot_service.ACCEPTED_MESSAGE, bot_service.SERVICE_TIMEOUT_MESSAGE]
+            assert message.answers == [bot_service.ACCEPTED_MESSAGE, bot_service.timeout_message(0.3)]
+            assert message.answers[1] != bot_service.SERVICE_TIMEOUT_MESSAGE
         finally:
             release.set()
             await client.close()
             await server.close()
 
     run(scenario())
+
+
+def test_accepted_job_carries_the_service_deadline() -> None:
+    async def scenario() -> None:
+        server = await started_client(service.ReviewQueue(Recorder(), text_ok, deadline_seconds=60))
+        client = await bot_client(server)
+        try:
+            submission = await client.submit_text("1", "positive")
+            assert submission.deadline_seconds == 60
+            assert (await client.health())["deadline_seconds"] == 60
+        finally:
+            await client.close()
+            await server.close()
+
+    run(scenario())
+
+
+def test_bot_that_stops_waiting_cancels_job_so_user_is_not_stuck() -> None:
+    """Review of #63: a bot waiting less than the service must not leave the user 'duplicate'."""
+    async def scenario() -> None:
+        release = threading.Event()
+        recorder = Recorder(release)
+        queue = service.ReviewQueue(recorder, text_ok, deadline_seconds=30)
+        server = await started_client(queue)
+        # Gives up 0.3 s after acceptance, long before the service deadline.
+        impatient = await bot_client(server, wait_margin=-29.7)
+        try:
+            message = FakeMessage(1)
+            await bot_service.process_via_service(message, impatient, voice=True, audio=b"a")
+            assert message.answers[-1] == bot_service.timeout_message(30)
+            assert queue.check_admission("1") is None
+            release.set()
+            await wait_until(lambda: queue.active == 0)
+            assert not recorder.seen[0][0].parent.exists()
+            again = FakeMessage(1, text="positive")
+            await bot_service.process_via_service(again, impatient, voice=False)
+            assert "(positive)" in again.answers[-1]
+        finally:
+            release.set()
+            await impatient.close()
+            await server.close()
+
+    run(scenario())
+
+
+def test_cancel_endpoint_removes_queued_job_and_its_audio() -> None:
+    async def scenario() -> None:
+        release = threading.Event()
+        recorder = Recorder(release)
+        queue = service.ReviewQueue(recorder, text_ok)
+        client = await started_client(queue)
+        try:
+            await client.post("/v1/jobs/voice", data=b"a", headers={"X-User-Id": "1"})
+            await wait_until(recorder.started.is_set)
+            waiting = await (await client.post("/v1/jobs/voice", data=b"b", headers={"X-User-Id": "2"})).json()
+            workdir = queue._jobs[waiting["job_id"]].workdir
+            response = await client.delete(f"/v1/jobs/{waiting['job_id']}")
+            assert (await response.json()) == {"cancelled": True}
+            assert not workdir.exists() and queue.active == 1
+            assert queue.check_admission("2") is None
+            again = await client.delete(f"/v1/jobs/{waiting['job_id']}")
+            assert (await again.json()) == {"cancelled": False}
+        finally:
+            release.set()
+            await client.close()
+
+    run(scenario())
+
+
+@pytest.mark.parametrize("seconds, text", [
+    (300, "5 минут"), (60, "1 минуты"), (120, "2 минут"), (3600, "60 минут"),
+    (90, "90 секунд"), (1, "1 секунды"), (21, "21 секунды"), (11, "11 секунд"), (0.3, "1 секунды"),
+])
+def test_timeout_message_uses_the_actual_deadline(seconds, text) -> None:
+    assert bot_service.format_duration(seconds) == text
+    assert f"больше {text}," in bot_service.timeout_message(seconds)
 
 
 @pytest.mark.parametrize("code, expected", [
@@ -442,5 +519,7 @@ def test_result_codes_reuse_single_process_messages(code, expected) -> None:
 
 
 def test_service_mode_help_describes_queue_instead_of_busy_slot() -> None:
-    assert "по очереди" in bot_service.HELP_TEXT and "5 минут" in bot_service.HELP_TEXT
+    assert "по очереди" in bot_service.HELP_TEXT and "запрос снимается" in bot_service.HELP_TEXT
     assert "одновременно обрабатывается один отзыв" not in bot_service.HELP_TEXT
+    # The deadline is set on the service, so the help text does not promise a number.
+    assert "минут" not in bot_service.HELP_TEXT
