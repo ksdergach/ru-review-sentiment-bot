@@ -1,0 +1,76 @@
+{
+  "config": {
+    "baseline_metadata_path": "reports/baseline/run_metadata.json",
+    "baseline_train_ids_path": "reports/baseline/train_ids.csv",
+    "batch_size": 64,
+    "class_weight_mode": "none",
+    "data_prep_audit_path": "reports/data_prep/audit.json",
+    "data_prep_split_ids_path": "reports/data_prep/split_ids.csv",
+    "device": "cpu",
+    "dropout": 0.5,
+    "embedding_dim": 128,
+    "kernel_sizes": [
+      3,
+      4,
+      5
+    ],
+    "label_mapping": {
+      "negative": 0,
+      "neutral": 1,
+      "positive": 2
+    },
+    "learning_rate": 0.001,
+    "lowercase": true,
+    "max_epochs": 15,
+    "max_length": 256,
+    "max_vocab_size": 50000,
+    "min_freq": 2,
+    "model_dir": "models/textcnn_none",
+    "num_filters": 128,
+    "num_threads": 2,
+    "patience": 2,
+    "report_dir": "reports/textcnn_none",
+    "seed": 42,
+    "token_pattern": "\\w+|[^\\w\\s]",
+    "train_path": "data/processed/train.parquet",
+    "validation_path": "data/processed/validation.parquet",
+    "weight_decay": 0.0
+  },
+  "winner": {
+    "accuracy": 0.8884186225471336,
+    "confusion_matrix": [
+      [
+        2459,
+        89,
+        277
+      ],
+      [
+        146,
+        88,
+        202
+      ],
+      [
+        312,
+        134,
+        6689
+      ]
+    ],
+    "epoch": 6,
+    "macro_f1": 0.6758111167733688,
+    "negative_f1": 0.856495994427029,
+    "negative_precision": 0.8429893726431265,
+    "negative_recall": 0.8704424778761062,
+    "negative_support": 2825,
+    "neutral_f1": 0.23560910307898258,
+    "neutral_precision": 0.2829581993569132,
+    "neutral_recall": 0.2018348623853211,
+    "neutral_support": 436,
+    "positive_f1": 0.9353282528140949,
+    "positive_precision": 0.9331752232142857,
+    "positive_recall": 0.9374912403644008,
+    "positive_support": 7135,
+    "train_loss": 0.13591588028425589,
+    "train_seconds": 1982.916510916999,
+    "validation_seconds": 28.746548458002508
+  }
+}
