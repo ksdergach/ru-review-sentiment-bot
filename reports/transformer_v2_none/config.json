@@ -1,0 +1,30 @@
+{
+  "baseline_metadata_path": "reports/baseline/run_metadata.json",
+  "baseline_train_ids_path": "reports/baseline/train_ids.csv",
+  "batch_size": 64,
+  "class_weight_mode": "none",
+  "data_prep_audit_path": "reports/data_prep/audit.json",
+  "data_prep_split_ids_path": "reports/data_prep/split_ids.csv",
+  "device": "cpu",
+  "epochs": 3,
+  "eval_every_steps": 1203,
+  "label_mapping": {
+    "negative": 0,
+    "neutral": 1,
+    "positive": 2
+  },
+  "learning_rate": 2e-05,
+  "log_every_steps": 100,
+  "max_length": 256,
+  "model_dir": "models/transformer_v2_none",
+  "model_name": "cointegrated/rubert-tiny2",
+  "num_threads": 4,
+  "pilot_steps": 3,
+  "report_dir": "reports/transformer_v2_none",
+  "revision": "e8ed3b0c8bbf4fb6984c3de043bf7d2f4e5969ae",
+  "seed": 42,
+  "train_path": "data/processed/train.parquet",
+  "truncation_side": "right",
+  "validation_path": "data/processed/validation.parquet",
+  "weight_decay": 0.01
+}
