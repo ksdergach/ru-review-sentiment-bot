@@ -635,7 +635,8 @@ Telegram; бот не обучает модели и ничего не скач�
 | Компонент | Выбор | Где должен лежать | Как получить штатно |
 |---|---|---|---|
 | Классификатор baseline (по умолчанию) | `CLASSIFIER_BACKEND=baseline` | `models/nlp_baseline/tfidf_logreg_baseline.joblib`, SHA-256 из `reports/nlp/training/run_metadata.json` | принятый файл от участника команды; локальное переобучение — см. [«Модель»](#модель) |
-| Классификатор RuBERT | `CLASSIFIER_BACKEND=rubert` | `models/transformer/` | `python tools/fetch_transformer.py` |
+| Классификатор RuBERT T06 (старый) | `CLASSIFIER_BACKEND=rubert` | `models/transformer/` | `python tools/fetch_transformer.py` |
+| Классификатор RuBERT, новый запуск — **модель бота к защите** | `CLASSIFIER_BACKEND=rubert` и пути `CLASSIFIER_MODEL_PATH`, `CLASSIFIER_REPORT_PATH` | `models/transformer_v2_balanced/`, суммы из `reports/transformer_v2_balanced/run_metadata.json` | релиз `defense-v1`, см. [«Модель бота к защите»](#модель-бота-к-защите) |
 | Whisper | `configs/speech.json` (модель и revision закреплены) | `.cache/huggingface/` | один раз `python -m src.speech artifacts/audio/debug.ogg --allow-download` |
 
 `CLASSIFIER_MODEL_PATH` и `CLASSIFIER_REPORT_PATH` работают как в T07. Для загрузки
@@ -743,24 +744,56 @@ Telegram → бот (app/bot_service.py): скачать голос в памя�
         ← ответ пользователю
 ```
 
+### Модель бота к защите
+
+Бот отвечает моделью **RuBERT-tiny2, новый запуск** (`balanced_train`, #56). Она выбрана
+в #57 по validation macro-F1 до оценки на test. Код для неё не нужен, достаточно трёх
+переменных окружения сервиса (ниже). Веса лежат в релизе
+[`defense-v1`](https://github.com/ksdergach/ru-review-sentiment-bot/releases/tag/defense-v1),
+отчёт обучения с контрольными суммами — в `reports/transformer_v2_balanced/`.
+
+Скачать веса один раз, из корня репозитория (вход в GitHub не нужен):
+
+```bash
+mkdir -p models/transformer_v2_balanced
+for f in config.json label_mapping.json metadata.json model.safetensors \
+         tokenizer.json tokenizer_config.json training_config.json; do
+  curl -sSLo "models/transformer_v2_balanced/$f" \
+    "https://github.com/ksdergach/ru-review-sentiment-bot/releases/download/defense-v1/transformer_v2_balanced.$f"
+done
+```
+
+При старте сервис сверяет все семь файлов с `bundle_files_sha256` из отчёта обучения.
+Если файл повреждён или не тот, сервис не запустится. Whisper берётся так же, как
+для T09 (таблица [«Модели»](#модели)).
+
 ### Запуск
 
-Два процесса из корня репозитория, в окружении из `requirements.txt`, с теми же
-моделями, что и для T09 (таблица [«Модели»](#модели)). Модели загружает только сервис.
+Два процесса из корня репозитория, в окружении из `requirements.txt`. Модели
+загружает только сервис.
 
 ```bash
 # терминал 1 — сервис; модели загружаются и прогреваются при старте
-export CLASSIFIER_BACKEND=baseline      # модель бота из #57
-python -m app.service                   # ждать строку "Service on http://127.0.0.1:8080"
+export CLASSIFIER_BACKEND=rubert                                          # модель бота, #57
+export CLASSIFIER_MODEL_PATH=models/transformer_v2_balanced
+export CLASSIFIER_REPORT_PATH=reports/transformer_v2_balanced/run_metadata.json
+python -m app.service       # ждать строку "Service on http://127.0.0.1:8080"
 
 # терминал 2 — бот
 export TELEGRAM_BOT_TOKEN="<токен от BotFather>"
 python -m app.bot_service
 ```
 
-Для RuBERT в терминале 1 дополнительно задаются `CLASSIFIER_BACKEND=rubert`,
-`CLASSIFIER_MODEL_PATH` и `CLASSIFIER_REPORT_PATH`, как в T07. Бот ничего не знает о
-модели, его перезапускать не нужно.
+PowerShell, терминал 1: `$env:CLASSIFIER_BACKEND="rubert"`,
+`$env:CLASSIFIER_MODEL_PATH="models/transformer_v2_balanced"`,
+`$env:CLASSIFIER_REPORT_PATH="reports/transformer_v2_balanced/run_metadata.json"`,
+затем `python -m app.service`. Терминал 2: `$env:TELEGRAM_BOT_TOKEN="<токен>"`, затем
+`python -m app.bot_service`.
+
+Вернуться к TF-IDF: в терминале 1 задать только `CLASSIFIER_BACKEND=baseline`, без
+двух других переменных, и перезапустить сервис. Бот ничего не знает о модели, его
+перезапускать не нужно. Бот с одним токеном запускается только на одной машине:
+второй процесс polling вызовет конфликт в Telegram.
 
 | Переменная | По умолчанию | Где | Назначение |
 |---|---|---|---|
