@@ -1,0 +1,70 @@
+{
+  "config": {
+    "baseline_metadata_path": "reports/baseline/run_metadata.json",
+    "baseline_train_ids_path": "reports/baseline/train_ids.csv",
+    "batch_size": 64,
+    "class_weight_mode": "balanced_train",
+    "data_prep_audit_path": "reports/data_prep/audit.json",
+    "data_prep_split_ids_path": "reports/data_prep/split_ids.csv",
+    "device": "cpu",
+    "epochs": 3,
+    "eval_every_steps": 1203,
+    "label_mapping": {
+      "negative": 0,
+      "neutral": 1,
+      "positive": 2
+    },
+    "learning_rate": 2e-05,
+    "log_every_steps": 100,
+    "max_length": 256,
+    "model_dir": "models/transformer_v2_balanced",
+    "model_name": "cointegrated/rubert-tiny2",
+    "num_threads": 4,
+    "pilot_steps": 3,
+    "report_dir": "reports/transformer_v2_balanced",
+    "revision": "e8ed3b0c8bbf4fb6984c3de043bf7d2f4e5969ae",
+    "seed": 42,
+    "train_path": "data/processed/train.parquet",
+    "truncation_side": "right",
+    "validation_path": "data/processed/validation.parquet",
+    "weight_decay": 0.01
+  },
+  "winner": {
+    "accuracy": 0.8748557137360523,
+    "confusion_matrix": [
+      [
+        2428,
+        311,
+        86
+      ],
+      [
+        81,
+        275,
+        80
+      ],
+      [
+        167,
+        576,
+        6392
+      ]
+    ],
+    "epoch": 3,
+    "examples_seen": 230913,
+    "macro_f1": 0.7201815108353817,
+    "negative_f1": 0.8827485911652427,
+    "negative_precision": 0.9073243647234679,
+    "negative_recall": 0.8594690265486725,
+    "negative_support": 2825,
+    "neutral_f1": 0.344180225281602,
+    "neutral_precision": 0.23666092943201378,
+    "neutral_recall": 0.6307339449541285,
+    "neutral_support": 436,
+    "positive_f1": 0.9336157160593004,
+    "positive_precision": 0.9746874046965538,
+    "positive_recall": 0.8958654519971969,
+    "positive_support": 7135,
+    "step": 3609,
+    "train_seconds": 10535.14555632911,
+    "validation_seconds": 50.852267416004906
+  }
+}

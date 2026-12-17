@@ -317,7 +317,9 @@ T01 от этого не зависит. Для другого оборудов�
 описаны в [T05](README_T05.md). Финальные 36 записей для них не используются.
 
 Telegram-бот (текстовый и голосовой режимы) запускается отдельной точкой входа
-`python -m src.bot`; см. [T09](#голосовой-telegram-бот-t09).
+`python -m src.bot`; см. [T09](#голосовой-telegram-бот-t09). Режим для защиты — бот через
+HTTP-сервис с очередью: `python -m app.service` и `python -m app.bot_service`; см.
+[#58](#бот-через-http-сервис-с-очередью-58).
 
 Распознавание отдельной отладочной записи модулем T08:
 
@@ -633,7 +635,8 @@ Telegram; бот не обучает модели и ничего не скач�
 | Компонент | Выбор | Где должен лежать | Как получить штатно |
 |---|---|---|---|
 | Классификатор baseline (по умолчанию) | `CLASSIFIER_BACKEND=baseline` | `models/nlp_baseline/tfidf_logreg_baseline.joblib`, SHA-256 из `reports/nlp/training/run_metadata.json` | принятый файл от участника команды; локальное переобучение — см. [«Модель»](#модель) |
-| Классификатор RuBERT | `CLASSIFIER_BACKEND=rubert` | `models/transformer/` | `python tools/fetch_transformer.py` |
+| Классификатор RuBERT T06 (старый) | `CLASSIFIER_BACKEND=rubert` | `models/transformer/` | `python tools/fetch_transformer.py` |
+| Классификатор RuBERT, новый запуск — **модель бота к защите** | `CLASSIFIER_BACKEND=rubert` и пути `CLASSIFIER_MODEL_PATH`, `CLASSIFIER_REPORT_PATH` | `models/transformer_v2_balanced/`, суммы из `reports/transformer_v2_balanced/run_metadata.json` | релиз `defense-v1`, см. [«Модель бота к защите»](#модель-бота-к-защите) |
 | Whisper | `configs/speech.json` (модель и revision закреплены) | `.cache/huggingface/` | один раз `python -m src.speech artifacts/audio/debug.ogg --allow-download` |
 
 `CLASSIFIER_MODEL_PATH` и `CLASSIFIER_REPORT_PATH` работают как в T07. Для загрузки
@@ -726,6 +729,118 @@ python -m pytest -q
 
 Независимая установка и проверка другим участником (T16, #14): чек-лист и протокол —
 [reports/bot/t16_independent_check.md](reports/bot/t16_independent_check.md).
+
+## Бот через HTTP-сервис с очередью (#58)
+
+Основной режим для защиты. Бот передаёт голосовое отдельному сервису на той же
+машине; сервис распознаёт речь, классифицирует текст и возвращает расшифровку и
+класс. Режим в одном процессе (`python -m src.bot`, разделы выше) сохранён как запасной.
+
+```text
+Telegram → бот (app/bot_service.py): скачать голос в память, проверить лимиты
+        → POST /v1/jobs/voice  ──→  сервис (app/service.py): очередь → Whisper → классификатор
+        ← «Принято, обрабатываю»
+        → GET /v1/jobs/{id}    ←──  расшифровка + класс
+        ← ответ пользователю
+```
+
+### Модель бота к защите
+
+Бот отвечает моделью **RuBERT-tiny2, новый запуск** (`balanced_train`, #56). Она выбрана
+в #57 по validation macro-F1 до оценки на test. Код для неё не нужен, достаточно трёх
+переменных окружения сервиса (ниже). Веса лежат в релизе
+[`defense-v1`](https://github.com/ksdergach/ru-review-sentiment-bot/releases/tag/defense-v1),
+отчёт обучения с контрольными суммами — в `reports/transformer_v2_balanced/`.
+
+Скачать веса один раз, из корня репозитория (вход в GitHub не нужен):
+
+```bash
+mkdir -p models/transformer_v2_balanced
+for f in config.json label_mapping.json metadata.json model.safetensors \
+         tokenizer.json tokenizer_config.json training_config.json; do
+  curl -sSLo "models/transformer_v2_balanced/$f" \
+    "https://github.com/ksdergach/ru-review-sentiment-bot/releases/download/defense-v1/transformer_v2_balanced.$f"
+done
+```
+
+При старте сервис сверяет все семь файлов с `bundle_files_sha256` из отчёта обучения.
+Если файл повреждён или не тот, сервис не запустится. Whisper берётся так же, как
+для T09 (таблица [«Модели»](#модели)).
+
+### Запуск
+
+Два процесса из корня репозитория, в окружении из `requirements.txt`. Модели
+загружает только сервис.
+
+```bash
+# терминал 1 — сервис; модели загружаются и прогреваются при старте
+export CLASSIFIER_BACKEND=rubert                                          # модель бота, #57
+export CLASSIFIER_MODEL_PATH=models/transformer_v2_balanced
+export CLASSIFIER_REPORT_PATH=reports/transformer_v2_balanced/run_metadata.json
+python -m app.service       # ждать строку "Service on http://127.0.0.1:8080"
+
+# терминал 2 — бот
+export TELEGRAM_BOT_TOKEN="<токен от BotFather>"
+python -m app.bot_service
+```
+
+PowerShell, терминал 1: `$env:CLASSIFIER_BACKEND="rubert"`,
+`$env:CLASSIFIER_MODEL_PATH="models/transformer_v2_balanced"`,
+`$env:CLASSIFIER_REPORT_PATH="reports/transformer_v2_balanced/run_metadata.json"`,
+затем `python -m app.service`. Терминал 2: `$env:TELEGRAM_BOT_TOKEN="<токен>"`, затем
+`python -m app.bot_service`.
+
+Вернуться к TF-IDF: в терминале 1 задать только `CLASSIFIER_BACKEND=baseline`, без
+двух других переменных, и перезапустить сервис. Бот ничего не знает о модели, его
+перезапускать не нужно. Бот с одним токеном запускается только на одной машине:
+второй процесс polling вызовет конфликт в Telegram.
+
+| Переменная | По умолчанию | Где | Назначение |
+|---|---|---|---|
+| `SERVICE_HOST`, `SERVICE_PORT` | `127.0.0.1`, `8080` | сервис | адрес; наружу порт не открывается |
+| `SERVICE_QUEUE_LIMIT` | `10` | сервис | задач в очереди и в работе |
+| `SERVICE_DEADLINE_SECONDS` | `300` | сервис | через сколько запрос снимается; бот получает срок от сервиса с каждой задачей и в сообщении называет именно его |
+| `SERVICE_DEBUG_DELAY_SECONDS` | `0` | сервис | только для ручной проверки задержек; на защите `0` |
+| `SENTIMENT_SERVICE_URL` | `http://127.0.0.1:8080` | бот | адрес сервиса |
+
+Состояние очереди: `curl http://127.0.0.1:8080/health` → `{"status": "ok", "active": 0, "limit": 10, "deadline_seconds": 300}`.
+Перед показом `active` должен быть `0`. Длина очереди пишется в журнал сервиса при
+каждом приёме и завершении задачи.
+
+### Поведение
+
+| Ситуация | Ответ бота |
+|---|---|
+| Запрос принят | голос: «Принято, обрабатываю»; если перед ним есть задачи — их число (для текста только в этом случае) |
+| Готово | расшифровка и класс, как в T09 |
+| У пользователя уже есть задача | «Ваш предыдущий отзыв ещё обрабатывается…» |
+| В очереди 10 задач | «Очередь заполнена. Попробуйте через минуту.»; принятые задачи не теряются |
+| Обработка дольше 60 секунд | ответ приходит, когда готов (старого порога 60 с нет) |
+| Прошёл срок (`SERVICE_DEADLINE_SECONDS`, по умолчанию 5 минут) | запрос снимается, временный файл удаляется; сообщение называет фактический срок, например «больше 1 минуты» при 60 с |
+| Бот перестал ждать раньше сервиса | бот снимает задачу (`DELETE /v1/jobs/{id}`), пользователь может сразу отправить следующий отзыв |
+| Сервис остановлен или вернул ошибку | «Сервис обработки сейчас недоступен…»; бот продолжает работать |
+| Лимиты голоса (30 с, 5 МиБ), пустая речь, битое аудио, длинный текст | те же сообщения, что в T09/T10 |
+
+Задачи выполняются по одной: Whisper и так обрабатывает один файл за раз. Начатую
+работу потока Whisper прервать нельзя, поэтому задача, истёкшая во время обработки,
+дорабатывает, её результат отбрасывается, а файл удаляется после окончания потока.
+При остановке сервиса файлы всех незавершённых задач удаляются.
+
+### Проверки
+
+```bash
+python -m pytest tests/test_service.py -q
+```
+
+Тесты поднимают настоящий aiohttp-сервер с заглушками моделей и проверяют: путь
+голоса через сервис, 4 одновременных пользователя без перепутанных ответов, лимит
+очереди, одну задачу на пользователя, поздний ответ, истечение срока в очереди и в
+работе с удалением файлов, недоступный сервис, ошибки обработки и отказ по размеру.
+
+Ручная проверка с Telegram (критерии #58): `SERVICE_QUEUE_LIMIT=2` — лимит очереди;
+`SERVICE_DEBUG_DELAY_SECONDS=70` — поздний ответ; `SERVICE_DEADLINE_SECONDS=60` вместе с
+задержкой `70` — снятие запроса (переменные задаются только сервису, бота перезапускать не нужно);
+остановить сервис — сообщение о недоступности.
 
 ## Отчёт для сдачи NLP (№27)
 
