@@ -1,0 +1,217 @@
+{
+ "task": "#57: одна оценка трёх моделей на test после записи выбора модели",
+ "choice_recorded": "https://github.com/ksdergach/ru-review-sentiment-bot/issues/57#issuecomment-7774613442",
+ "started_at": "2026-12-16T15:45:20.412139+00:00",
+ "code_commit": "cb12a34cf8f868a44ae924619dcc12b89da20208",
+ "evaluation_cells": "notebooks/defense_colab.ipynb @ 64050cb (ветка issue-59-colab): load_models, pr_auc_macro, оценка test",
+ "machine": "Apple M1, macOS 26.5.2, CPU",
+ "versions": {
+  "torch": "2.10.0",
+  "transformers": "5.5.0",
+  "tokenizers": "0.22.2",
+  "scikit-learn": "1.7.2",
+  "numpy": "2.3.3",
+  "pandas": "2.3.2",
+  "pyarrow": "24.0.0",
+  "safetensors": "0.8.0",
+  "joblib": "1.5.2"
+ },
+ "test": {
+  "rows": 9324,
+  "parquet_sha256": "5854f134883efdfa45987602c0e90b8f777fea7af4ec93b5d566875fa1e14ab1"
+ },
+ "models": {
+  "TF-IDF + LR": {
+   "weights": "release defense-v1: tfidf_logreg_baseline.joblib",
+   "sha256": "389a768bcd108721c79ebf3a7b9dc5212ec100f5c2e1b06cf519ed076cd9bee3"
+  },
+  "TextCNN": {
+   "weights": "release defense-v1: textcnn_balanced.*",
+   "sums": "reports/textcnn_balanced/run_metadata.json"
+  },
+  "RuBERT-tiny2": {
+   "weights": "release defense-v1: transformer_v2_balanced.*",
+   "sums": "reports/transformer_v2_balanced/run_metadata.json"
+  }
+ },
+ "label_order": [
+  "negative",
+  "neutral",
+  "positive"
+ ],
+ "pr_auc": "precision_recall_curve + auc для каждого класса против остальных, простое среднее по трём классам",
+ "ap": "average_precision_score, average=macro",
+ "metrics": {
+  "TF-IDF + LR": {
+   "accuracy": 0.890712,
+   "macro_f1": 0.726364,
+   "weighted_f1": 0.896967,
+   "pr_auc": 0.748634,
+   "ap": 0.74917
+  },
+  "TextCNN": {
+   "accuracy": 0.871836,
+   "macro_f1": 0.679776,
+   "weighted_f1": 0.874447,
+   "pr_auc": 0.706427,
+   "ap": 0.707033
+  },
+  "RuBERT-tiny2": {
+   "accuracy": 0.877413,
+   "macro_f1": 0.729633,
+   "weighted_f1": 0.895994,
+   "pr_auc": 0.759705,
+   "ap": 0.760363
+  }
+ },
+ "per_class": {
+  "TF-IDF + LR": {
+   "negative": {
+    "precision": 0.8683,
+    "recall": 0.8965,
+    "f1-score": 0.8822
+   },
+   "neutral": {
+    "precision": 0.3013,
+    "recall": 0.4428,
+    "f1-score": 0.3586
+   },
+   "positive": {
+    "precision": 0.9599,
+    "recall": 0.9175,
+    "f1-score": 0.9383
+   }
+  },
+  "TextCNN": {
+   "negative": {
+    "precision": 0.833,
+    "recall": 0.874,
+    "f1-score": 0.853
+   },
+   "neutral": {
+    "precision": 0.2463,
+    "recall": 0.2822,
+    "f1-score": 0.263
+   },
+   "positive": {
+    "precision": 0.9376,
+    "recall": 0.9094,
+    "f1-score": 0.9233
+   }
+  },
+  "RuBERT-tiny2": {
+   "negative": {
+    "precision": 0.915,
+    "recall": 0.8633,
+    "f1-score": 0.8884
+   },
+   "neutral": {
+    "precision": 0.2563,
+    "recall": 0.6448,
+    "f1-score": 0.3668
+   },
+   "positive": {
+    "precision": 0.9718,
+    "recall": 0.8985,
+    "f1-score": 0.9337
+   }
+  }
+ },
+ "predicted_counts": {
+  "TF-IDF + LR": {
+   "negative": 2704,
+   "neutral": 604,
+   "positive": 6016
+  },
+  "TextCNN": {
+   "negative": 2748,
+   "neutral": 471,
+   "positive": 6105
+  },
+  "RuBERT-tiny2": {
+   "negative": 2471,
+   "neutral": 1034,
+   "positive": 5819
+  }
+ },
+ "confusion_matrix_rows_true_cols_pred": {
+  "TF-IDF + LR": [
+   [
+    2348,
+    149,
+    122
+   ],
+   [
+    110,
+    182,
+    119
+   ],
+   [
+    246,
+    273,
+    5775
+   ]
+  ],
+  "TextCNN": [
+   [
+    2289,
+    116,
+    214
+   ],
+   [
+    128,
+    116,
+    167
+   ],
+   [
+    331,
+    239,
+    5724
+   ]
+  ],
+  "RuBERT-tiny2": [
+   [
+    2261,
+    276,
+    82
+   ],
+   [
+    64,
+    265,
+    82
+   ],
+   [
+    146,
+    493,
+    5655
+   ]
+  ]
+ },
+ "errors": {
+  "TF-IDF + LR": {
+   "total": 1019,
+   "into_neutral": 422,
+   "negative_positive_swaps": 368,
+   "on_true_neutral": 229
+  },
+  "TextCNN": {
+   "total": 1195,
+   "into_neutral": 355,
+   "negative_positive_swaps": 545,
+   "on_true_neutral": 295
+  },
+  "RuBERT-tiny2": {
+   "total": 1143,
+   "into_neutral": 769,
+   "negative_positive_swaps": 228,
+   "on_true_neutral": 146
+  }
+ },
+ "tfidf_labels_equal_t13": 1.0,
+ "min_top2_margin_below_1e-4": {
+  "TF-IDF + LR": 0,
+  "TextCNN": 0,
+  "RuBERT-tiny2": 0
+ },
+ "reproducibility": "Повтор в Colab на других версиях torch/numpy должен совпасть до 4-го знака; расхождение записывается, новой оценкой не считается."
+}
