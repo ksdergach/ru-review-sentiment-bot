@@ -78,3 +78,6 @@ vocab.json
 merges.txt
 spiece.model
 sentencepiece.bpe.model
+
+# #59: synthetic speech (macOS voice Milena) for the Colab ASR demo; no real voices.
+!notebooks/demo_voice_synthetic.m4a
